@@ -54,7 +54,7 @@
 
       body-error
       {:level :error
-       :flag? true
+       :flag? (contains? #{"unauthorized_client" "invalid_scope"} body-error)
        :message (str "Discord rejected the voice authorization (" body-error ");"
                      " volume ducking is disabled. Check GAKKI_DISCORD_OAUTH_SECRET"
                      " and rebuild gakki.")}
@@ -96,6 +96,7 @@
                 _ (.subscribe client "VOICE_CONNECTION_STATUS")
                 channel (.request client "GET_SELECTED_VOICE_CHANNEL" #js {})]
           (when (current?)
+            (swap! client-state assoc :voice-ready? true)
             (seed-voice-state! channel)))
         (p/catch (fn [e]
                    (let [stale? (not (current?))
@@ -273,7 +274,15 @@
             (set-state! (:last-state state)))
 
           (when (false? (:suppress-in-voice? config))
-            (>evt [:integrations/set-remove :voice-connected :discord])))))))
+            (>evt [:integrations/set-remove :voice-connected :discord]))
+
+          (when (and (:voice-ready? state)
+                     (not (false? (:suppress-in-voice? config))))
+            (-> (p/let [channel (.request client "GET_SELECTED_VOICE_CHANNEL" #js {})]
+                  (when (identical? client (:client @client-state))
+                    (seed-voice-state! channel)))
+                (p/catch (fn [e]
+                           (log/debug "Failed to query Discord voice channel" e))))))))))
 
 #_:clj-kondo/ignore
 (comment
