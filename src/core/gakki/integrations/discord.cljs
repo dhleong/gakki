@@ -6,9 +6,6 @@
             [gakki.const :as const]
             [gakki.util.logging :as log]))
 
-; TODO: Restore voice integration support somehow?
-(def ^:private voice-integration-supported? false)
-
 (def ^:private scopes #js ["rpc" "rpc.voice.read"])
 (def ^:private redirect-uri "http://127.0.0.1")
 
@@ -31,18 +28,83 @@
       ; ignore:
       nil)))
 
+(defn- clear-voice-connected! []
+  (>evt [:integrations/set-remove :voice-connected :discord]))
+
+(defn classify-voice-error
+  "Decide how to report a failure of the voice setup chain. Returns
+   {:level :debug|:error, :flag? bool, :message str}; `:flag?` means the
+   failure is a credential problem that retrying will not fix."
+  [e stale?]
+  (let [message (j/get e :message)
+        body-error (j/get-in e [:body :error])]
+    (cond
+      (or stale? (= "connection closed" message))
+      {:level :debug
+       :flag? false
+       :message (str "Discord voice setup interrupted: " message)}
+
+      (= "invalid_client" body-error)
+      {:level :error
+       :flag? true
+       :message (str "Discord rejected the OAuth client secret (invalid_client);"
+                     " volume ducking is disabled. Reset the secret in the"
+                     " Discord developer portal, update GAKKI_DISCORD_OAUTH_SECRET,"
+                     " and rebuild gakki (the secret is compiled in).")}
+
+      body-error
+      {:level :error
+       :flag? true
+       :message (str "Discord rejected the voice authorization (" body-error ");"
+                     " volume ducking is disabled. Check GAKKI_DISCORD_OAUTH_SECRET"
+                     " and rebuild gakki.")}
+
+      :else
+      {:level :error
+       :flag? false
+       :message (str "Discord voice integration unavailable; volume ducking disabled"
+                     " (" (j/get e :code) " " message ")")})))
+
 ; ======= connection management / init ====================
 
 (defn- disconnect [{:keys [connecting?]}]
-  (swap! client-state
-         (fn [{:keys [^DiscordClient client, retry-timeout last-state]}]
-           (when client
-             (.removeAllListeners client "disconnected")
-             (.destroy client))
-           (when retry-timeout
-             (js/clearTimeout retry-timeout))
-           {:last-state last-state
-            :connecting? connecting?})))
+  (let [{:keys [^DiscordClient client retry-timeout]} @client-state]
+    (when client
+      (.removeAllListeners client "disconnected")
+      (.destroy client)
+      (clear-voice-connected!))
+    (when retry-timeout
+      (js/clearTimeout retry-timeout))
+    (swap! client-state
+           (fn [state]
+             (-> (select-keys state [:last-state :config :voice-auth-failed?])
+                 (assoc :connecting? connecting?))))))
+
+(defn- seed-voice-state! [channel]
+  (when-not (= false (:suppress-in-voice? (:config @client-state)))
+    (if (some? channel)
+      (>evt [:integrations/set-add :voice-connected :discord])
+      (clear-voice-connected!))))
+
+(defn- setup-voice! [^DiscordClient client]
+  (let [current? #(identical? client (:client @client-state))]
+    (-> (p/let [token (.authorize client #js {:clientSecret const/discord-oauth-secret
+                                              :prompt "none"
+                                              :redirectUri redirect-uri
+                                              :scopes scopes})
+                _ (.authenticate client token)
+                _ (.subscribe client "VOICE_CONNECTION_STATUS")
+                channel (.request client "GET_SELECTED_VOICE_CHANNEL" #js {})]
+          (when (current?)
+            (seed-voice-state! channel)))
+        (p/catch (fn [e]
+                   (let [stale? (not (current?))
+                         {:keys [level flag? message]} (classify-voice-error e stale?)]
+                     (when (and flag? (not stale?))
+                       (swap! client-state assoc :voice-auth-failed? true))
+                     (if (= :error level)
+                       (log/error message)
+                       (log/debug message))))))))
 
 (declare ^:private retry-connect)
 
@@ -53,13 +115,7 @@
 
    (-> (p/let [^DiscordClient client (DiscordClient. #js {:transport "ipc"})
                result (.login client
-                              (if voice-integration-supported?
-                                #js {:clientId const/discord-app-id
-                                     :clientSecret const/discord-oauth-secret
-                                     :prompt "none"
-                                     :redirectUri redirect-uri
-                                     :scopes scopes}
-                                #js {:clientId const/discord-app-id}))]
+                              #js {:clientId const/discord-app-id})]
          (log/debug "Discord logged in: " result)
          (when (= :rpc-timed-out state)
            (log/fixed "Discord connection established!"))
@@ -72,17 +128,22 @@
            (.once "disconnected"
                   (fn []
                     (log/debug "Lost connection to discord; reconnecting later")
+                    (clear-voice-connected!)
                     (retry-connect 0)))
 
            (.on "VOICE_CONNECTION_STATUS"
                 (fn on-voice-state [ev]
                   (on-voice-connect-status-update ev))))
 
-         (when voice-integration-supported?
-           (.subscribe client "VOICE_CONNECTION_STATUS"))
-
          (when-let [last-state (:last-state @client-state)]
-           (set-state! last-state)))
+           (set-state! last-state))
+
+         (cond
+           (empty? const/discord-oauth-secret)
+           (log/debug "Discord voice ducking needs GAKKI_DISCORD_OAUTH_SECRET at build time")
+
+           (not (:voice-auth-failed? @client-state))
+           (setup-voice! client)))
 
        (p/catch (j/fn [^:js {:keys [code message] :as e}]
                   (cond
@@ -186,10 +247,14 @@
      }"
   [config]
   (when-not (empty? const/discord-app-id)
-    (let [state (swap! client-state assoc :config config)
+    (let [state (swap! client-state
+                       (fn [state]
+                         (cond-> (assoc state :config config)
+                           config (dissoc :voice-auth-failed?))))
           ^DiscordClient client (:client state)]
       (cond
-        (nil? config) (disconnect {:connecting? false})
+        (nil? config) (do (disconnect {:connecting? false})
+                          (clear-voice-connected!))
 
         (not (or client
                  (:retry-timeout state)
