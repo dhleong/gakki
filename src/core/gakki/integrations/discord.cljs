@@ -35,7 +35,7 @@
   "Decide how to report a failure of the voice setup chain. Returns
    {:level :debug|:error, :message str, :retryable? true}; `:retryable?` is truthy
    when retrying may help and absent otherwise."
-  [e stale?]
+  [e {:keys [stale?]}]
   (let [message (j/get e :message)
         body-error (j/get-in e [:body :error])]
     (cond
@@ -99,7 +99,7 @@
             (seed-voice-state! channel)))
         (p/catch (fn [e]
                    (let [stale? (not (current?))
-                         {:keys [level retryable? message]} (classify-voice-error e stale?)
+                         {:keys [level retryable? message]} (classify-voice-error e {:stale? stale?})
                          log (if (= :error level) log/error log/debug)]
                      (when-not retryable?
                        (swap! client-state assoc :voice-auth-failed? true))

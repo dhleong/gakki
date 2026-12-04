@@ -15,7 +15,7 @@
       (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
              (->error "400" :body {:error body-error})
-             false)]
+             {:stale? false})]
         (is (= :error level))
         (is (not retryable?))
         (is (str/includes? message body-error))
@@ -28,14 +28,14 @@
       (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
              (->error "400" :body {:error body-error})
-             false)]
+             {:stale? false})]
         (is (= :error level))
         (is (true? retryable?))
         (is (str/includes? message body-error)))))
 
   (testing "connection closed is transient"
     (let [{:keys [level retryable?]}
-          (discord/classify-voice-error (->error "connection closed") false)]
+          (discord/classify-voice-error (->error "connection closed") {:stale? false})]
       (is (= :debug level))
       (is (true? retryable?))))
 
@@ -43,7 +43,7 @@
     (let [{:keys [level retryable?]}
           (discord/classify-voice-error
            (->error "401" :body {:error "invalid_client"})
-           true)]
+           {:stale? true})]
       (is (= :debug level))
       (is (true? retryable?))))
 
@@ -51,7 +51,7 @@
     (let [{:keys [level retryable? message]}
           (discord/classify-voice-error
            (->error "User denied" :code 5001)
-           false)]
+           {:stale? false})]
       (is (= :error level))
       (is (true? retryable?))
       (is (str/includes? message "volume ducking disabled"))
