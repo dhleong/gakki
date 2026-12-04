@@ -33,20 +33,20 @@
 
 (defn classify-voice-error
   "Decide how to report a failure of the voice setup chain. Returns
-   {:level :debug|:error, :flag? bool, :message str}; `:flag?` means the
-   failure is a credential problem that retrying will not fix."
+   {:level :debug|:error, :retryable? bool, :message str}; `:retryable?` false
+   means the failure is a credential problem that retrying will not fix."
   [e stale?]
   (let [message (j/get e :message)
         body-error (j/get-in e [:body :error])]
     (cond
       (or stale? (= "connection closed" message))
       {:level :debug
-       :flag? false
+       :retryable? true
        :message (str "Discord voice setup interrupted: " message)}
 
       (= "invalid_client" body-error)
       {:level :error
-       :flag? true
+       :retryable? false
        :message (str "Discord rejected the OAuth client secret (invalid_client);"
                      " volume ducking is disabled. Reset the secret in the"
                      " Discord developer portal, update GAKKI_DISCORD_OAUTH_SECRET,"
@@ -54,14 +54,14 @@
 
       body-error
       {:level :error
-       :flag? (contains? #{"unauthorized_client" "invalid_scope"} body-error)
+       :retryable? (not (contains? #{"unauthorized_client" "invalid_scope"} body-error))
        :message (str "Discord rejected the voice authorization (" body-error ");"
                      " volume ducking is disabled. Check GAKKI_DISCORD_OAUTH_SECRET"
                      " and rebuild gakki.")}
 
       :else
       {:level :error
-       :flag? false
+       :retryable? true
        :message (str "Discord voice integration unavailable; volume ducking disabled"
                      " (" (j/get e :code) " " message ")")})))
 
@@ -100,8 +100,8 @@
             (seed-voice-state! channel)))
         (p/catch (fn [e]
                    (let [stale? (not (current?))
-                         {:keys [level flag? message]} (classify-voice-error e stale?)]
-                     (when (and flag? (not stale?))
+                         {:keys [level retryable? message]} (classify-voice-error e stale?)]
+                     (when (and (not retryable?) (not stale?))
                        (swap! client-state assoc :voice-auth-failed? true))
                      (if (= :error level)
                        (log/error message)

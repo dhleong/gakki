@@ -9,53 +9,53 @@
     (aset "code" (:code props))))
 
 (deftest classify-voice-error-test
-  (testing "invalid_client is an actionable, flagged error"
-    (let [{:keys [level flag? message]}
+  (testing "invalid_client is an actionable, non-retryable error"
+    (let [{:keys [level retryable? message]}
           (discord/classify-voice-error
            (error "401" :body {:error "invalid_client"}) false)]
       (is (= :error level))
-      (is (true? flag?))
+      (is (false? retryable?))
       (is (str/includes? message "Reset"))
       (is (str/includes? message "GAKKI_DISCORD_OAUTH_SECRET"))
       (is (str/includes? message "rebuild"))))
 
-  (testing "other credential errors are flagged"
+  (testing "other credential errors are non-retryable"
     (doseq [body-error ["unauthorized_client" "invalid_scope"]]
-      (let [{:keys [level flag? message]}
+      (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
              (error "400" :body {:error body-error}) false)]
         (is (= :error level))
-        (is (true? flag?))
+        (is (false? retryable?))
         (is (str/includes? message body-error)))))
 
-  (testing "transient body errors are reported without flagging"
+  (testing "transient body errors are reported as retryable"
     (doseq [body-error ["invalid_grant" "server_error" "temporarily_unavailable"]]
-      (let [{:keys [level flag? message]}
+      (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
              (error "400" :body {:error body-error}) false)]
         (is (= :error level))
-        (is (false? flag?))
+        (is (true? retryable?))
         (is (str/includes? message body-error)))))
 
   (testing "connection closed is transient"
-    (let [{:keys [level flag?]}
+    (let [{:keys [level retryable?]}
           (discord/classify-voice-error (error "connection closed") false)]
       (is (= :debug level))
-      (is (false? flag?))))
+      (is (true? retryable?))))
 
-  (testing "stale clients never flag or log errors"
-    (let [{:keys [level flag?]}
+  (testing "stale clients are retryable and never log errors"
+    (let [{:keys [level retryable?]}
           (discord/classify-voice-error
            (error "401" :body {:error "invalid_client"}) true)]
       (is (= :debug level))
-      (is (false? flag?))))
+      (is (true? retryable?))))
 
-  (testing "generic RPC errors are reported without flagging"
-    (let [{:keys [level flag? message]}
+  (testing "generic RPC errors are reported as retryable"
+    (let [{:keys [level retryable? message]}
           (discord/classify-voice-error
            (error "User denied" :code 5001) false)]
       (is (= :error level))
-      (is (false? flag?))
+      (is (true? retryable?))
       (is (str/includes? message "volume ducking disabled"))
       (is (str/includes? message "User denied"))
       (is (str/includes? message "5001")))))
