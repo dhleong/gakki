@@ -20,7 +20,7 @@
 ; ======= events ==========================================
 
 (defn- on-voice-connect-status-update [ev]
-  (when-not (= false (:suppress-in-voice? (:config @client-state)))
+  (when-not (false? (:suppress-in-voice? (:config @client-state)))
     (case (j/get ev :state)
       "DISCONNECTED" (>evt [:integrations/set-remove :voice-connected :discord])
       "VOICE_CONNECTED" (>evt [:integrations/set-add :voice-connected :discord])
@@ -80,7 +80,7 @@
       (js/clearTimeout retry-timeout))))
 
 (defn- seed-voice-state! [channel]
-  (when-not (= false (:suppress-in-voice? (:config @client-state)))
+  (when-not (false? (:suppress-in-voice? (:config @client-state)))
     (if (some? channel)
       (>evt [:integrations/set-add :voice-connected :discord])
       (clear-voice-connected!))))
