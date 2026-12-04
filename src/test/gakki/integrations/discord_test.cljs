@@ -14,7 +14,7 @@
           (discord/classify-voice-error
            (error "401" :body {:error "invalid_client"}) false)]
       (is (= :error level))
-      (is (false? retryable?))
+      (is (not retryable?))
       (is (str/includes? message "Reset"))
       (is (str/includes? message "GAKKI_DISCORD_OAUTH_SECRET"))
       (is (str/includes? message "rebuild"))))
@@ -25,7 +25,7 @@
             (discord/classify-voice-error
              (error "400" :body {:error body-error}) false)]
         (is (= :error level))
-        (is (false? retryable?))
+        (is (not retryable?))
         (is (str/includes? message body-error)))))
 
   (testing "transient body errors are reported as retryable"

@@ -33,8 +33,8 @@
 
 (defn classify-voice-error
   "Decide how to report a failure of the voice setup chain. Returns
-   {:level :debug|:error, :retryable? bool, :message str}; `:retryable?` false
-   means the failure is a credential problem that retrying will not fix."
+   {:level :debug|:error, :retryable? bool, :message str}; `:retryable?` is truthy
+   when retrying may help."
   [e stale?]
   (let [message (j/get e :message)
         body-error (j/get-in e [:body :error])]
@@ -46,7 +46,6 @@
 
       (= "invalid_client" body-error)
       {:level :error
-       :retryable? false
        :message (str "Discord rejected the OAuth client secret (invalid_client);"
                      " volume ducking is disabled. Reset the secret in the"
                      " Discord developer portal, update GAKKI_DISCORD_OAUTH_SECRET,"
