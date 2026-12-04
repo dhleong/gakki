@@ -99,12 +99,11 @@
             (seed-voice-state! channel)))
         (p/catch (fn [e]
                    (let [stale? (not (current?))
-                         {:keys [level retryable? message]} (classify-voice-error e stale?)]
+                         {:keys [level retryable? message]} (classify-voice-error e stale?)
+                         log (if (= :error level) log/error log/debug)]
                      (when-not retryable?
                        (swap! client-state assoc :voice-auth-failed? true))
-                     (if (= :error level)
-                       (log/error message)
-                       (log/debug message))))))))
+                     (log message)))))))
 
 (declare ^:private retry-connect)
 
