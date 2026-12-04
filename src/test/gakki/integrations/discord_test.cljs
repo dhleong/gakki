@@ -14,7 +14,8 @@
     (doseq [body-error ["invalid_client" "unauthorized_client" "invalid_scope"]]
       (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
-             (->error "400" :body {:error body-error}) false)]
+             (->error "400" :body {:error body-error})
+             false)]
         (is (= :error level))
         (is (not retryable?))
         (is (str/includes? message body-error))
@@ -26,7 +27,8 @@
     (doseq [body-error ["invalid_grant" "server_error" "temporarily_unavailable"]]
       (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
-             (->error "400" :body {:error body-error}) false)]
+             (->error "400" :body {:error body-error})
+             false)]
         (is (= :error level))
         (is (true? retryable?))
         (is (str/includes? message body-error)))))
@@ -40,14 +42,16 @@
   (testing "stale clients are retryable and never log errors"
     (let [{:keys [level retryable?]}
           (discord/classify-voice-error
-           (->error "401" :body {:error "invalid_client"}) true)]
+           (->error "401" :body {:error "invalid_client"})
+           true)]
       (is (= :debug level))
       (is (true? retryable?))))
 
   (testing "generic RPC errors are reported as retryable"
     (let [{:keys [level retryable? message]}
           (discord/classify-voice-error
-           (->error "User denied" :code 5001) false)]
+           (->error "User denied" :code 5001)
+           false)]
       (is (= :error level))
       (is (true? retryable?))
       (is (str/includes? message "volume ducking disabled"))
