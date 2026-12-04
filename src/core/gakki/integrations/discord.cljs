@@ -44,7 +44,7 @@
        :retryable? true
        :message (str "Discord voice setup interrupted: " message)}
 
-      (contains? #{"invalid_client" "unauthorized_client" "invalid_scope"} body-error)
+      (#{"invalid_client" "unauthorized_client" "invalid_scope"} body-error)
       {:level :error
        :message (str "Discord rejected the OAuth client credentials (" body-error ");"
                      " volume ducking is disabled. Reset the secret in the"
