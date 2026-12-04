@@ -70,8 +70,8 @@
         client #js {:removeAllListeners (fn [event] (swap! client-calls conj [:removeAllListeners event]))
                     :destroy (fn [] (swap! client-calls conj [:destroy]))}]
     (try
-      (with-redefs [discord/clear-voice-connected! (fn [] (swap! clear-calls inc))]
-        (testing "disconnect with a client tears it down and clears voice-connected"
+      (testing "disconnect with a client tears it down and clears voice-connected"
+        (with-redefs [discord/clear-voice-connected! (fn [] (swap! clear-calls inc))]
           (reset! state-atom (assoc base :client client :retry-timeout nil :voice-ready? true))
           (#'discord/disconnect {:connecting? true})
           (is (= {:config config
@@ -83,10 +83,11 @@
           (is (= [[:removeAllListeners "disconnected"] [:destroy]] @client-calls))))
 
       (testing "disconnect without a client does not clear voice-connected"
-        (reset! clear-calls 0)
-        (reset! state-atom base)
-        (#'discord/disconnect {:connecting? false})
-        (is (= (assoc base :connecting? false) @state-atom))
-        (is (= 0 @clear-calls)))
+        (with-redefs [discord/clear-voice-connected! (fn [] (swap! clear-calls inc))]
+          (reset! clear-calls 0)
+          (reset! state-atom base)
+          (#'discord/disconnect {:connecting? false})
+          (is (= (assoc base :connecting? false) @state-atom))
+          (is (= 0 @clear-calls))))
       (finally
         (reset! state-atom original)))))
