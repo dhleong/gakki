@@ -100,7 +100,7 @@
         (p/catch (fn [e]
                    (let [stale? (not (current?))
                          {:keys [level retryable? message]} (classify-voice-error e stale?)]
-                     (when (and (not retryable?) (not stale?))
+                     (when-not retryable?
                        (swap! client-state assoc :voice-auth-failed? true))
                      (if (= :error level)
                        (log/error message)
