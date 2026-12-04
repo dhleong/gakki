@@ -9,24 +9,17 @@
     (aset "code" (:code props))))
 
 (deftest classify-voice-error-test
-  (testing "invalid_client is an actionable, non-retryable error"
-    (let [{:keys [level retryable? message]}
-          (discord/classify-voice-error
-           (error "401" :body {:error "invalid_client"}) false)]
-      (is (= :error level))
-      (is (not retryable?))
-      (is (str/includes? message "Reset"))
-      (is (str/includes? message "GAKKI_DISCORD_OAUTH_SECRET"))
-      (is (str/includes? message "rebuild"))))
-
-  (testing "other credential errors are non-retryable"
-    (doseq [body-error ["unauthorized_client" "invalid_scope"]]
+  (testing "credential errors are actionable, non-retryable errors"
+    (doseq [body-error ["invalid_client" "unauthorized_client" "invalid_scope"]]
       (let [{:keys [level retryable? message]}
             (discord/classify-voice-error
              (error "400" :body {:error body-error}) false)]
         (is (= :error level))
         (is (not retryable?))
-        (is (str/includes? message body-error)))))
+        (is (str/includes? message body-error))
+        (is (str/includes? message "Reset"))
+        (is (str/includes? message "GAKKI_DISCORD_OAUTH_SECRET"))
+        (is (str/includes? message "rebuild")))))
 
   (testing "transient body errors are reported as retryable"
     (doseq [body-error ["invalid_grant" "server_error" "temporarily_unavailable"]]
