@@ -67,17 +67,17 @@
 ; ======= connection management / init ====================
 
 (defn- disconnect [{:keys [connecting?]}]
-  (let [{:keys [^DiscordClient client retry-timeout]} @client-state]
+  (let [[{:keys [^DiscordClient client retry-timeout]} _]
+        (swap-vals! client-state
+                    (fn [state]
+                      (-> (select-keys state [:last-state :config :voice-auth-failed?])
+                          (assoc :connecting? connecting?))))]
     (when client
       (.removeAllListeners client "disconnected")
       (.destroy client)
       (clear-voice-connected!))
     (when retry-timeout
-      (js/clearTimeout retry-timeout))
-    (swap! client-state
-           (fn [state]
-             (-> (select-keys state [:last-state :config :voice-auth-failed?])
-                 (assoc :connecting? connecting?))))))
+      (js/clearTimeout retry-timeout))))
 
 (defn- seed-voice-state! [channel]
   (when-not (= false (:suppress-in-voice? (:config @client-state)))
